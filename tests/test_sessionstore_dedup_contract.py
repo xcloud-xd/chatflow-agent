@@ -101,6 +101,18 @@ class _Reply(BaseEngine):
         return EngineTurnResult(text="ok")
 
 
+class _FalsyRecordingStore(_RecordingStore):
+    """Recording store that evaluates as false, like an empty container-like backend."""
+
+    def __len__(self) -> int:
+        return 0
+
+
+class _FalsyReply(_Reply):
+    def __bool__(self) -> bool:
+        return False
+
+
 def _race(call: Callable[[], bool]) -> list[bool | BaseException]:
     barrier = threading.Barrier(_WORKERS)
     outcomes: list[bool | BaseException] = []
@@ -214,6 +226,22 @@ def test_sqlite_dedup_contract_is_unchanged() -> None:
         assert store.is_message_processed("wamid.other") is False
 
 
+def test_runner_keeps_falsy_custom_store_and_engine() -> None:
+    store = _FalsyRecordingStore()
+    engine = _FalsyReply()
+
+    runner = Runner(
+        starting_agent=Agent(name="Bot", instructions="Help."),
+        session_store=store,
+        engine=engine,
+    )
+
+    assert bool(store) is False
+    assert bool(engine) is False
+    assert runner.session_store is store
+    assert runner.engine is engine
+
+
 def _channel(store: BaseSessionStore) -> WhatsAppChannel:
     agent = Agent(name="Bot", instructions="Help.")
     runner = Runner(starting_agent=agent, session_store=store, engine=_Reply())
@@ -258,6 +286,20 @@ def test_whatsapp_uses_a_store_that_implements_dedup() -> None:
     assert second.status_code == 200
     assert second.json()["messages_queued"] == 0
     assert store.is_message_processed("wamid.once") is True
+
+
+def test_whatsapp_dedup_uses_falsy_custom_store() -> None:
+    store = _FalsyRecordingStore()
+    client = TestClient(_channel(store).app)
+
+    first = client.post("/webhook", json=_payload("wamid.falsy"))
+    second = client.post("/webhook", json=_payload("wamid.falsy"))
+
+    assert first.status_code == 200
+    assert first.json()["messages_queued"] == 1
+    assert second.status_code == 200
+    assert second.json()["messages_queued"] == 0
+    assert store.is_message_processed("wamid.falsy") is True
 
 
 def test_whatsapp_refuses_a_store_that_does_not_implement_dedup(

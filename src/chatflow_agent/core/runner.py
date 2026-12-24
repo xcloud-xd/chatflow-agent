@@ -392,8 +392,10 @@ class Runner:
         ):
             raise ConfigurationError("max_handoffs_per_turn must be an integer >= 0 (excluding bool).")
         self.starting_agent = starting_agent
-        self.session_store: BaseSessionStore | SessionStore = session_store or SessionStore()
-        self.engine = engine or GeminiEngine(api_key=api_key)
+        self.session_store: BaseSessionStore | SessionStore = (
+            SessionStore() if session_store is None else session_store
+        )
+        self.engine = GeminiEngine(api_key=api_key) if engine is None else engine
         # Remember whether the caller supplied the engine explicitly: an explicit
         # engine must take precedence over the model-prefix heuristics.
         self._engine_provided = engine is not None
